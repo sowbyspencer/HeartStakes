@@ -12,47 +12,50 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    name: Prepare version matrix
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build test matrix from versions.json
+        id: matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          fixtures='["apple_reward", "death_penalty", "minimum_health_floor", "player_isolation"]'
+          matrix="$(jq -c --argjson fixtures "$fixtures" '
+            . as $config |
+            [$config.targets[].minecraft_versions[]] | unique as $minecraft_versions |
+            {include: [
+              $minecraft_versions[] as $minecraft |
+              $config.dependencies[$minecraft] as $dependency |
+              $fixtures[] as $fixture |
+              {
+                minecraft: $minecraft,
+                fabric_api: $dependency.fabric_api,
+                packtest: $dependency.packtest,
+                fixture: $fixture
+              }
+            ]}
+          ' versions.json)"
+
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   integration:
     name: Minecraft ${{ matrix.minecraft }} - ${{ matrix.fixture }}
+    needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     strategy:
       fail-fast: false
       max-parallel: 1
-      matrix:
-        include:
-          - minecraft: 1.21.7
-            fabric_api: 0.129.0+1.21.7
-            packtest: 2.2.0
-            fixture: apple_reward
-          - minecraft: 1.21.7
-            fabric_api: 0.129.0+1.21.7
-            packtest: 2.2.0
-            fixture: death_penalty
-          - minecraft: 1.21.7
-            fabric_api: 0.129.0+1.21.7
-            packtest: 2.2.0
-            fixture: minimum_health_floor
-          - minecraft: 1.21.7
-            fabric_api: 0.129.0+1.21.7
-            packtest: 2.2.0
-            fixture: player_isolation
-          - minecraft: 1.21.8
-            fabric_api: 0.136.1+1.21.8
-            packtest: 2.2.0
-            fixture: apple_reward
-          - minecraft: 1.21.8
-            fabric_api: 0.136.1+1.21.8
-            packtest: 2.2.0
-            fixture: death_penalty
-          - minecraft: 1.21.8
-            fabric_api: 0.136.1+1.21.8
-            packtest: 2.2.0
-            fixture: minimum_health_floor
-          - minecraft: 1.21.8
-            fabric_api: 0.136.1+1.21.8
-            packtest: 2.2.0
-            fixture: player_isolation
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     steps:
       - name: Check out repository

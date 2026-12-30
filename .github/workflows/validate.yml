@@ -20,6 +20,12 @@ jobs:
           set -euo pipefail
 
           pack_root="HeartStakes"
+          versions_file="versions.json"
+
+          if [[ ! -f "$versions_file" ]]; then
+            echo "Missing version matrix: $versions_file" >&2
+            exit 1
+          fi
 
           required_directories=(
             "$pack_root"
@@ -58,6 +64,23 @@ jobs:
             fi
           done
 
+          if ! jq empty "$versions_file"; then
+            echo "Invalid JSON: $versions_file" >&2
+            exit 1
+          fi
+
+          if ! jq -e '.schema_version == 1 and (.dependencies | type == "object") and (.dependencies | length > 0) and (.targets | type == "object") and (.targets | length > 0)' "$versions_file" >/dev/null; then
+            echo "Invalid version matrix schema: $versions_file" >&2
+            exit 1
+          fi
+
+          while IFS= read -r minecraft_version; do
+            if ! jq -e --arg version "$minecraft_version" '.dependencies[$version] | (.fabric_api | type == "string") and (.packtest | type == "string")' "$versions_file" >/dev/null; then
+              echo "Missing test dependency metadata for Minecraft $minecraft_version" >&2
+              exit 1
+            fi
+          done < <(jq -r '.targets[].minecraft_versions[]' "$versions_file" | sort -u)
+
           if [[ ! -f "$pack_root/pack.mcmeta" ]]; then
             echo "Missing pack.mcmeta" >&2
             exit 1
@@ -76,10 +99,25 @@ jobs:
           done < <(find "$pack_root" -type f -name '*.json' -print0)
 
           pack_format="$(jq -r '.pack.pack_format // empty' "$pack_root/pack.mcmeta")"
-          if [[ "$pack_format" != "81" ]]; then
-            echo "Expected pack_format 81, found: ${pack_format:-missing}" >&2
+          if [[ -z "$pack_format" ]]; then
+            echo "Missing pack_format in $pack_root/pack.mcmeta" >&2
             exit 1
           fi
+
+          while IFS= read -r target_id; do
+            target_pack_format="$(jq -r --arg target "$target_id" '.targets[$target].pack_format // empty' "$versions_file")"
+            version_count="$(jq -r --arg target "$target_id" '.targets[$target].minecraft_versions | length' "$versions_file")"
+
+            if [[ -z "$target_pack_format" || "$version_count" -lt 1 ]]; then
+              echo "Invalid target in $versions_file: $target_id" >&2
+              exit 1
+            fi
+
+            if [[ "$target_pack_format" != "$pack_format" ]]; then
+              echo "Pack format mismatch for $target_id: matrix=$target_pack_format, datapack=$pack_format" >&2
+              exit 1
+            fi
+          done < <(jq -r '.targets | keys[]' "$versions_file")
 
           deprecated_directory="$(find "$pack_root" -type d \( -name 'functions' -o -name 'advancements' \) -print -quit)"
           if [[ -n "$deprecated_directory" ]]; then

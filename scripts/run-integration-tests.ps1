@@ -10,8 +10,14 @@ $RootDir = Split-Path -Parent $PSScriptRoot
 $ServerDir = Join-Path $RootDir "ci-server-$MinecraftVersion"
 $ModsDir = Join-Path $ServerDir "mods"
 $DatapacksDir = Join-Path $ServerDir "world\datapacks"
-$FabricApiVersion = if ($MinecraftVersion -eq "1.21.7") { "0.129.0+1.21.7" } else { "0.136.1+1.21.8" }
-$PackTestVersion = "2.2.0"
+$VersionsPath = Join-Path $RootDir "versions.json"
+$Versions = Get-Content -LiteralPath $VersionsPath -Raw | ConvertFrom-Json
+$DependencyProperty = $Versions.dependencies.PSObject.Properties[$MinecraftVersion]
+if ($null -eq $DependencyProperty) {
+    throw "No test dependencies configured for Minecraft $MinecraftVersion in $VersionsPath"
+}
+$FabricApiVersion = $DependencyProperty.Value.fabric_api
+$PackTestVersion = $DependencyProperty.Value.packtest
 
 New-Item -ItemType Directory -Force -Path $ModsDir, $DatapacksDir | Out-Null
 
