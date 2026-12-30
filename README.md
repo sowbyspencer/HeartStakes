@@ -4,7 +4,7 @@ HeartStakes is a Minecraft Java Edition datapack that makes maximum health a sha
 
 ## Download
 
-Download the latest tested release from the [GitHub Releases page](https://github.com/sowbyspencer/HeartStakes/releases). The release asset is `HeartStakes.zip`.
+Download the latest tested release from the [GitHub Releases page](https://github.com/sowbyspencer/HeartStakes/releases). The current release includes `HeartStakes-mc1.21.7-1.21.8.zip` and `manifest.json`.
 
 ## Supported Minecraft versions
 
@@ -17,7 +17,7 @@ The datapack uses pack format `81` and the 1.21+ singular directories `function`
 
 ## Install the datapack
 
-1. Download `HeartStakes.zip` from the latest release.
+1. Download the `HeartStakes-mc1.21.7-1.21.8.zip` asset from the latest release.
 2. Open the target world's `datapacks` folder. For a server, this is usually `<server>/world/datapacks`.
 3. Copy the ZIP file into that folder. You can also extract it there.
 4. Start or reload the world.
@@ -83,7 +83,7 @@ HeartStakes/
 `-- .github/workflows/            # Validation, integration, packaging, and release workflows
 ```
 
-The test datapack, local server directories, logs, and workflow files are not included in `HeartStakes.zip`.
+The test datapack, local server directories, logs, and workflow files are not included in the release ZIP.
 
 ## Diagram
 ```mermaid

@@ -50,9 +50,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -f release-artifact/HeartStakes.zip
+          mapfile -t release_assets < <(find release-artifact -maxdepth 1 -type f -name 'HeartStakes-*.zip' -print | sort)
+          if [[ "${#release_assets[@]}" -eq 0 ]]; then
+            echo "No packaged ZIP found in release-artifact/" >&2
+            exit 1
+          fi
+          test -f release-artifact/manifest.json
+          release_assets+=(release-artifact/manifest.json)
+
           gh release create "${GITHUB_REF_NAME}" \
-            release-artifact/HeartStakes.zip \
+            "${release_assets[@]}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "HeartStakes ${GITHUB_REF_NAME}" \
             --notes "HeartStakes datapack release for Minecraft Java Edition 1.21.7 and 1.21.8."

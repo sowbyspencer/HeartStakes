@@ -13,34 +13,59 @@ permissions:
 
 jobs:
   package:
-    name: Build HeartStakes ZIP
+    name: Build HeartStakes ZIPs
     runs-on: ubuntu-24.04
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Build ZIP
+      - name: Build ZIPs and manifest
+        shell: pwsh
+        run: |
+          ./scripts/build-release.ps1 -AllTargets
+
+      - name: Validate ZIPs and manifest
         shell: bash
         run: |
           set -euo pipefail
 
-          rm -f HeartStakes.zip
-          zip -r HeartStakes.zip HeartStakes
+          mapfile -t package_paths < <(find dist -maxdepth 1 -type f -name 'HeartStakes-*.zip' -print | sort)
+          if [[ "${#package_paths[@]}" -eq 0 ]]; then
+            echo "No packaged ZIPs found in dist/" >&2
+            exit 1
+          fi
 
-      - name: Validate ZIP contents
-        shell: bash
-        run: |
-          set -euo pipefail
+          manifest_path="dist/manifest.json"
+          if [[ ! -f "$manifest_path" ]]; then
+            echo "Missing manifest: $manifest_path" >&2
+            exit 1
+          fi
+          if ! jq -e '.schema_version == 1 and (.targets | type == "array") and (.targets | length > 0) and (.versions | type == "object") and (.versions | length > 0)' "$manifest_path" >/dev/null; then
+            echo "Invalid manifest: $manifest_path" >&2
+            exit 1
+          fi
 
-          test -f HeartStakes.zip
-          unzip -t HeartStakes.zip
-          validation_dir="$(mktemp -d)"
-          trap 'rm -rf "$validation_dir"' EXIT
-          unzip -q HeartStakes.zip -d "$validation_dir"
+          while IFS= read -r minecraft_version; do
+            manifest_file="$(jq -r --arg version "$minecraft_version" '.versions[$version].file' "$manifest_path")"
+            expected_hash="$(jq -r --arg version "$minecraft_version" '.versions[$version].sha256' "$manifest_path")"
+            expected_pack_format="$(jq -r --arg version "$minecraft_version" '.versions[$version].pack_format' "$manifest_path")"
+            actual_path="dist/$manifest_file"
 
-          packaged_root="$validation_dir/HeartStakes"
-          test -d "$packaged_root"
+            if [[ ! -f "$actual_path" ]]; then
+              echo "Manifest ZIP does not exist: $actual_path" >&2
+              exit 1
+            fi
+            actual_hash="$(sha256sum "$actual_path" | cut -d ' ' -f 1)"
+            if [[ "$actual_hash" != "$expected_hash" ]]; then
+              echo "SHA-256 mismatch for $minecraft_version" >&2
+              exit 1
+            fi
+            if [[ "$expected_pack_format" != "$(jq -r '.pack.pack_format' HeartStakes/pack.mcmeta)" ]]; then
+              echo "Manifest pack format mismatch for $minecraft_version" >&2
+              exit 1
+            fi
+          done < <(jq -r '.versions | keys[]' "$manifest_path")
 
           required_entries=(
             "HeartStakes/pack.mcmeta"
@@ -54,28 +79,42 @@ jobs:
             "HeartStakes/data/heartstakes/function/on_eat_apple.mcfunction"
           )
 
-          for required_entry in "${required_entries[@]}"; do
-            if [[ ! -f "$validation_dir/$required_entry" ]]; then
-              echo "Missing required packaged file: $required_entry" >&2
+          for package_path in "${package_paths[@]}"; do
+            unzip -t "$package_path"
+            validation_dir="$(mktemp -d)"
+            unzip -q "$package_path" -d "$validation_dir"
+            packaged_root="$validation_dir/HeartStakes"
+            test -d "$packaged_root"
+
+            for required_entry in "${required_entries[@]}"; do
+              if [[ ! -f "$validation_dir/$required_entry" ]]; then
+                echo "Missing required packaged file: $required_entry" >&2
+                rm -rf "$validation_dir"
+                exit 1
+              fi
+            done
+
+            if find "$packaged_root" -type d \( -name 'functions' -o -name 'advancements' \) -print -quit | grep -q .; then
+              echo "Deprecated plural datapack directory found in packaged ZIP." >&2
+              rm -rf "$validation_dir"
               exit 1
             fi
+
+            if grep -RIn --include='*.mcfunction' 'generic\.max_health' "$packaged_root"; then
+              echo "Deprecated attribute name generic.max_health found in packaged ZIP." >&2
+              rm -rf "$validation_dir"
+              exit 1
+            fi
+            rm -rf "$validation_dir"
           done
 
-          if find "$packaged_root" -type d \( -name 'functions' -o -name 'advancements' \) -print -quit | grep -q .; then
-            echo "Deprecated plural datapack directory found in packaged ZIP." >&2
-            exit 1
-          fi
+          echo "${#package_paths[@]} ZIPs and $manifest_path validated."
 
-          if grep -RIn --include='*.mcfunction' 'generic\.max_health' "$packaged_root"; then
-            echo "Deprecated attribute name generic.max_health found in packaged ZIP." >&2
-            exit 1
-          fi
-
-          echo "HeartStakes.zip contents validated."
-
-      - name: Upload packaged datapack
+      - name: Upload packaged datapacks and manifest
         uses: actions/upload-artifact@v4
         with:
           name: HeartStakes
-          path: HeartStakes.zip
+          path: |
+            dist/HeartStakes-*.zip
+            dist/manifest.json
           if-no-files-found: error
