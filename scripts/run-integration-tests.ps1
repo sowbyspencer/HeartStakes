@@ -1,13 +1,21 @@
 [CmdletBinding()]
 param(
     [string]$MinecraftVersion = "1.21.7",
-    [string]$TestName = ""
+    [string]$TestName = "",
+    [string]$ServerDirectory = "",
+    [string]$JavaHeap = "2G"
 )
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $RootDir = Split-Path -Parent $PSScriptRoot
-$ServerDir = Join-Path $RootDir "ci-server-$MinecraftVersion"
+$ServerDir = if ([string]::IsNullOrWhiteSpace($ServerDirectory)) {
+    Join-Path $RootDir "ci-server-$MinecraftVersion"
+} elseif ([IO.Path]::IsPathRooted($ServerDirectory)) {
+    $ServerDirectory
+} else {
+    Join-Path $RootDir $ServerDirectory
+}
 $ModsDir = Join-Path $ServerDir "mods"
 $DatapacksDir = Join-Path $ServerDir "world\datapacks"
 $VersionsPath = Join-Path $RootDir "versions.json"
@@ -46,7 +54,7 @@ if ($TestName) {
         Remove-Item -Force
 }
 
-$javaArgs = @("-Xmx2G", "-Dpacktest.auto=true", "-Dpacktest.auto.annotations=true", "-jar", "server.jar", "nogui")
+$javaArgs = @("-Xmx$JavaHeap", "-Dpacktest.auto=true", "-Dpacktest.auto.annotations=true", "-jar", "server.jar", "nogui")
 $process = Start-Process java -ArgumentList $javaArgs -WorkingDirectory $ServerDir -PassThru -NoNewWindow
 $logPath = Join-Path $ServerDir "logs\latest.log"
 $deadline = (Get-Date).AddSeconds(180)
